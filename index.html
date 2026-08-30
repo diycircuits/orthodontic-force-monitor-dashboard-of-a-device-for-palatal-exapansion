@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Orthodontic Force Monitor Dashboard of A Device for Palatal Exapansion</title>
+    <!-- MQTT.js library for connecting to MQTT broker -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <!-- Chart.js library for creating interactive graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* CSS Variables for easy theme management and consistent styling */
+        :root {
+            --primary-blue: #007BFF;
+            --light-blue: #E0F2FF;
+            --dark-blue: #0056b3;
+            --text-dark: #333333;
+            --text-light: #ffffff;
+            --card-shadow: rgba(0, 0, 0, 0.08);
+            --border-light: rgba(0, 0, 0, 0.1);
+            --success-color: #28a745;
+            --danger-color: #dc3545;
+            --graph-line-color-left: #007BFF; /* Blue for Left Sensor graph line */
+            --graph-fill-color-left: rgba(0, 123, 255, 0.15); /* Light blue fill for Left Sensor graph */
+            --graph-line-color-right: #FF7B00; /* Orange for Right Sensor graph line */
+            --graph-fill-color-right: rgba(255, 123, 0, 0.15); /* Light orange fill for Right Sensor graph */
+            --graph-line-color-combined: #800080; /* Purple for Combined graph line */
+            --graph-fill-color-combined: rgba(128, 0, 128, 0.15); /* Light purple fill for Combined graph */
+            --graph-grid-color: rgba(0, 0, 0, 0.08); /* Light grid lines for graphs */
+            --button-bg-tare: #28a745; /* Green background for Tare buttons */
+            --button-hover-tare: #218838; /* Darker green on hover */
+            --button-bg-download: #007BFF; /* Primary blue for Download button */
+            --button-hover-download: #0056b3; /* Darker blue on hover */
+            --button-disabled: #cccccc; /* Gray for disabled buttons */
+        }
+
+        /* Basic Page Styling: full viewport height, centered content */
+        body {
+            font-family: 'Poppins', sans-serif; /* Modern sans-serif font */
+            background: linear-gradient(135deg, var(--light-blue), var(--primary-blue)); /* Gradient background */
+            margin: 0;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh; /* Minimum height is 100% of viewport height */
+        }
+
+        /* Main Container Styling: central white card-like structure */
+        .container {
+            background: white;
+            border-radius: 20px; /* Rounded corners */
+            padding: 30px;
+            box-shadow: 0 10px 25px var(--card-shadow); /* Soft shadow for depth */
+            width: 95%; /* Responsive width */
+            max-width: 1400px; /* Maximum width to prevent too wide layout on large screens */
+        }
+
+        /* Header Styling */
+        h1 {
+            text-align: center;
+            color: var(--primary-blue);
+            margin-bottom: 30px;
+        }
+
+        /* Sensor Section Wrapper: flexbox for arranging sensor blocks side-by-side */
+        .sensor-section {
+            display: flex;
+            flex-wrap: wrap; /* Allows sensor blocks to wrap to next line on smaller screens */
+            gap: 30px; /* Space between sensor blocks */
+            justify-content: center; /* Center blocks horizontally */
+            margin-bottom: 30px; /* Margin below sensor sections for combined graph */
+        }
+
+        /* Individual Sensor Block Styling */
+        .sensor-block {
+            background: var(--light-blue);
+            border: 1px solid var(--border-light);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 5px 15px var(--card-shadow);
+            flex: 1; /* Allows blocks to grow and shrink proportionally */
+            min-width: 45%; /* Minimum width for each block to maintain two columns */
+            max-width: 48%; /* Maximum width to fit two columns with gap */
+            box-sizing: border-box; /* Include padding and border in the element's total width and height */
+        }
+
+        .sensor-block h2 {
+            text-align: center;
+            color: var(--dark-blue);
+            margin-top: 0;
+            margin-bottom: 20px;
+            font-size: 1.8rem;
+        }
+
+        /* Data Cards Layout within Sensor Block: grid for force values */
+        .data-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); /* Responsive grid for cards */
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        /* Individual Card Styling for force values */
+        .card {
+            background: white; /* Cards inside sensor blocks are white */
+            border: 1px solid var(--border-light);
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 1rem;
+        }
+
+        .value {
+            font-size: 1.8rem; /* Font size for the actual force value */
+            color: var(--dark-blue);
+            font-weight: bold;
+        }
+
+        /* Graph Container Styling (for individual and combined graphs) */
+        .graph-container {
+            background: white;
+            border-radius: 10px;
+            padding: 15px;
+            border: 1px solid var(--border-light);
+            margin-top: 20px;
+        }
+        /* Specific styling for the main combined graph block */
+        .combined-graph-block {
+            background: var(--light-blue); /* Lighter background for the main combined block */
+            border: 1px solid var(--border-light);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 5px 15px var(--card-shadow);
+            margin-bottom: 30px; /* Margin below the combined graph */
+        }
+
+        .graph-container h3 {
+            text-align: center;
+            color: var(--dark-blue);
+            margin-top: 0;
+        }
+        .combined-graph-block h2 {
+            text-align: center;
+            color: var(--primary-blue);
+            margin-top: 0;
+            margin-bottom: 20px;
+            font-size: 2rem;
+        }
+
+        /* Canvas element for Chart.js graphs */
+        canvas {
+            width: 100% !important; /* Ensure canvas takes full width of its container */
+            height: 250px !important; /* Fixed height for consistency */
+        }
+
+        /* Control Panel for Buttons: uses flexbox for centering and spacing */
+        .control-panel {
+            text-align: center;
+            margin-top: 30px;
+            margin-bottom: 30px;
+            display: flex;
+            flex-wrap: wrap; /* Allows buttons to wrap on smaller screens */
+            justify-content: center;
+            gap: 20px; /* Space between buttons */
+        }
+
+        /* General Button Styling */
+        .control-button {
+            padding: 12px 25px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: var(--text-light);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s ease; /* Smooth transition for hover effect */
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15); /* Subtle shadow */
+        }
+
+        .control-button:disabled {
+            background-color: var(--button-disabled);
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        /* Specific Tare Button Styling */
+        .tare-button {
+            background-color: var(--button-bg-tare);
+        }
+        .tare-button:hover:not(:disabled) {
+            background-color: var(--button-hover-tare);
+        }
+
+        /* Specific Download Button Styling */
+        .download-button {
+            background-color: var(--button-bg-download);
+        }
+        .download-button:hover:not(:disabled) {
+            background-color: var(--button-hover-download);
+        }
+
+        /* MQTT Connection Status Indicator */
+        .status {
+            display: flex;
+            align-items: center;
+            margin-top: 20px;
+            color: var(--text-dark);
+            justify-content: center; /* Center the status text */
+        }
+
+        .status-circle {
+            width: 14px;
+            height: 14px;
+            margin-right: 10px;
+            border-radius: 50%; /* Makes it a circle */
+            background: var(--danger-color); /* Default: Disconnected (Red) */
+            box-shadow: 0 0 6px var(--danger-color); /* Glow effect */
+        }
+
+        .status-circle.connected {
+            background: var(--success-color); /* Connected state (Green) */
+            box-shadow: 0 0 6px var(--success-color);
+        }
+
+        /* Responsive adjustments for smaller screens */
+        @media (max-width: 900px) {
+            .sensor-block {
+                min-width: 90%; /* Stack blocks on top of each other */
+                max-width: 100%;
+            }
+            .data-cards {
+                grid-template-columns: 1fr; /* Stack cards within blocks */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Orthodontic Force Monitor Dashboard of A Device for Palatal Exapansion</h1>
+
+        <div class="sensor-section">
+            <!-- Left Sensor Display Block -->
+            <div class="sensor-block">
+                <h2>Left Sensor</h2>
+                <div class="data-cards">
+                    <div class="card">
+                        Gram-force<br /><span class="value" id="gf_left">637.98 gf</span>
+                    </div>
+                    <div class="card">
+                        Newton<br /><span class="value" id="n_left">6.26 N</span>
+                    </div>
+                    <div class="card">
+                        Kilogram-force<br /><span class="value" id="kgf_left">0.638 kgf</span>
+                    </div>
+                    <div class="card">
+                        Pound-force<br /><span class="value" id="lbf_left">1.406 lbf</span>
+                    </div>
+                </div>
+                <div class="control-panel" style="margin-bottom: 0;">
+                    <button id="tareButton_left" class="control-button tare-button" disabled>Tare Left Sensor</button>
+                </div>
+                <div class="graph-container">
+                    <h3>Gram-force Trend (Left Sensor)</h3>
+                    <canvas id="gramForceChart_left"></canvas>
+                </div>
+            </div>
+
+            <!-- Right Sensor Display Block -->
+            <div class="sensor-block">
+                <h2>Right Sensor</h2>
+                <div class="data-cards">
+                    <div class="card">
+                        Gram-force<br /><span class="value" id="gf_right">639.05 gf</span>
+                    </div>
+                    <div class="card">
+                        Newton<br /><span class="value" id="n_right">6.27 N</span>
+                    </div>
+                    <div class="card">
+                        Kilogram-force<br /><span class="value" id="kgf_right">0.639 kgf</span>
+                    </div>
+                    <div class="card">
+                        Pound-force<br /><span class="value" id="lbf_right">1.409 lbf</span>
+                    </div>
+                </div>
+                <div class="control-panel" style="margin-bottom: 0;">
+                    <button id="tareButton_right" class="control-button tare-button" disabled>Tare Right Sensor</button>
+                </div>
+                <div class="graph-container">
+                    <h3>Gram-force Trend (Right Sensor)</h3>
+                    <canvas id="gramForceChart_right"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Combined Graph Section -->
+        <div class="combined-graph-block">
+            <h2>Combined Gram-force Trend</h2>
+            <div class="graph-container" style="background: none; border: none; padding: 0;">
+                <canvas id="gramForceChart_combined"></canvas>
+            </div>
+        </div>
+
+        <!-- Global Control Panel for Download Button -->
+        <div class="control-panel">
+            <button id="downloadReportButton" class="control-button download-button" disabled>Download Combined Report</button>
+        </div>
+
+        <!-- MQTT Connection Status Indicator -->
+        <div class="status">
+            <div class="status-circle" id="statusIndicator"></div>
+            <span id="statusText">Connecting...</span>
+        </div>
+    </div>
+
+    <script>
+        // --- MQTT Broker Configuration ---
+        const mqttOptions = {
+            clean: true, // Clean session true for new session on connect
+            connectTimeout: 4000, // Timeout period in milliseconds
+            clientId: 'WebClient_' + Math.random().toString(16).substr(2, 8), // Generate a unique client ID
+            username: 'admin', // MQTT broker username
+            password: 'Pass@123', // MQTT broker password
+            reconnectPeriod: 1000 // Attempt to reconnect every 1 second if disconnected
+        };
+        // Connect to the MQTT broker using WebSockets Secure (WSS)
+        const client = mqtt.connect('wss://715e415a41ad4135ab75c870fab42b2c.s1.eu.hivemq.cloud:8884/mqtt', mqttOptions);
+
+        // --- DOM Element References ---
+        const statusCircle = document.getElementById('statusIndicator');
+        const statusText = document.getElementById('statusText');
+        const gf_left_Element = document.getElementById('gf_left');
+        const n_left_Element = document.getElementById('n_left');
+        const kgf_left_Element = document.getElementById('kgf_left');
+        const lbf_left_Element = document.getElementById('lbf_left');
+        const tareButton_left = document.getElementById('tareButton_left');
+        const gf_right_Element = document.getElementById('gf_right');
+        const n_right_Element = document.getElementById('n_right');
+        const kgf_right_Element = document.getElementById('kgf_right');
+        const lbf_right_Element = document.getElementById('lbf_right');
+        const tareButton_right = document.getElementById('tareButton_right');
+        const downloadReportButton = document.getElementById('downloadReportButton');
+
+        // --- Graph Data Arrays and Chart Instances ---
+        
+        // NEW: Create initial dummy data to display on load
+        const initialLabels = Array.from({length: 15}, (_, i) => `${15 - i}s ago`);
+        const initialGfData_left = [636, 638, 637, 639, 636, 637, 638, 639, 637, 636, 638, 637, 639, 638, 637.98];
+        const initialGfData_right = [638, 640, 639, 637, 640, 639, 638, 639, 640, 641, 639, 638, 639, 640, 639.05];
+
+        // Data for individual Left Sensor graph, initialized with dummy data
+        let gfData_left = initialGfData_left.slice(); // .slice() creates a copy
+        let labels_left = initialLabels.slice();
+        let gfChart_left;
+
+        // Data for individual Right Sensor graph, initialized with dummy data
+        let gfData_right = initialGfData_right.slice();
+        let labels_right = initialLabels.slice();
+        let gfChart_right;
+
+        // Data for the combined graph, initialized with dummy data
+        let gfData_combined_left = initialGfData_left.slice();
+        let gfData_combined_right = initialGfData_right.slice();
+        let labels_combined = initialLabels.slice();
+        let gfChart_combined;
+
+        const MAX_DATA_POINTS = 20; // Maximum data points to display on individual live graphs
+        const MAX_COMBINED_DATA_POINTS = 50; // More data points for the combined graph
+        let chartUpdateTimeout; // Used to debounce chart updates for performance
+
+        // --- History Data Storage ---
+        let measurementHistory = [];
+
+        // --- Helper Functions ---
+        function getCSSColor(varName) {
+            return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+        }
+
+        function initializeChart(canvasId, datasets, chartLabels) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            return new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartLabels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { ticks: { color: getCSSColor('--text-dark') }, grid: { color: getCSSColor('--graph-grid-color') } },
+                        y: { beginAtZero: false, ticks: { color: getCSSColor('--text-dark') }, grid: { color: getCSSColor('--graph-grid-color') } }
+                    },
+                    plugins: { legend: { labels: { color: getCSSColor('--text-dark') } } }
+                }
+            });
+        }
+
+        function scheduleChartUpdate() {
+            clearTimeout(chartUpdateTimeout);
+            chartUpdateTimeout = setTimeout(() => {
+                if (gfChart_left) {
+                    gfChart_left.data.labels = labels_left;
+                    gfChart_left.data.datasets[0].data = gfData_left;
+                    gfChart_left.update();
+                }
+                if (gfChart_right) {
+                    gfChart_right.data.labels = labels_right;
+                    gfChart_right.data.datasets[0].data = gfData_right;
+                    gfChart_right.update();
+                }
+                if (gfChart_combined) {
+                    gfChart_combined.data.labels = labels_combined;
+                    gfChart_combined.data.datasets[0].data = gfData_combined_left;
+                    gfChart_combined.data.datasets[1].data = gfData_combined_right;
+                    gfChart_combined.update();
+                }
+            }, 300);
+        }
+
+        function downloadReport() {
+            if (measurementHistory.length === 0) {
+                alert("No data to download. Please collect some measurements first.");
+                return;
+            }
+            let csvContent = "Timestamp,Left_gf,Left_N,Left_kgf,Left_lbf,Right_gf,Right_N,Right_kgf,Right_lbf\n";
+            measurementHistory.forEach(record => {
+                csvContent += `"${record.timestamp}",${record.gf_left},${record.n_left},${record.kgf_left},${record.lbf_left},${record.gf_right},${record.n_right},${record.kgf_right},${record.lbf_right}\n`;
+            });
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            const now = new Date();
+            const filename = `Orthodontic_Force_Report_${now.getFullYear()}-${(now.getMonth()+1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}.csv`;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            alert("Report successfully downloaded!");
+        }
+
+        // --- MQTT Client Event Handlers ---
+        client.on('connect', () => {
+            statusCircle.classList.add('connected');
+            statusText.innerText = 'Connected';
+            tareButton_left.disabled = false;
+            tareButton_right.disabled = false;
+            downloadReportButton.disabled = false;
+
+            // Clear dummy data once connected to show live data stream
+            gfData_left = [];
+            labels_left = [];
+            gfData_right = [];
+            labels_right = [];
+            gfData_combined_left = [];
+            gfData_combined_right = [];
+            labels_combined = [];
+
+            // Initialize charts (they will be empty initially, then populate with live data)
+            gfChart_left = initializeChart('gramForceChart_left', [{
+                label: 'Gram-force (gf)', data: gfData_left, borderColor: getCSSColor('--graph-line-color-left'),
+                backgroundColor: getCSSColor('--graph-fill-color-left'), fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-left')
+            }], labels_left);
+
+            gfChart_right = initializeChart('gramForceChart_right', [{
+                label: 'Gram-force (gf)', data: gfData_right, borderColor: getCSSColor('--graph-line-color-right'),
+                backgroundColor: getCSSColor('--graph-fill-color-right'), fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-right')
+            }], labels_right);
+
+            gfChart_combined = initializeChart('gramForceChart_combined', [
+                { label: 'Left Sensor (gf)', data: gfData_combined_left, borderColor: getCSSColor('--graph-line-color-left'), backgroundColor: 'rgba(0,0,0,0)', tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-left') },
+                { label: 'Right Sensor (gf)', data: gfData_combined_right, borderColor: getCSSColor('--graph-line-color-right'), backgroundColor: 'rgba(0,0,0,0)', tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-right') }
+            ], labels_combined);
+
+            setTimeout(() => {
+                client.subscribe('fsr/left/force/#', { qos: 0 });
+                client.subscribe('fsr/right/force/#', { qos: 0 });
+                client.subscribe('fsr/control/tare/#', { qos: 0 });
+            }, 300);
+        });
+        
+        // NEW: Initialize charts on page load with dummy data
+        window.onload = () => {
+            gfChart_left = initializeChart('gramForceChart_left', [{
+                label: 'Gram-force (gf)', data: gfData_left, borderColor: getCSSColor('--graph-line-color-left'),
+                backgroundColor: getCSSColor('--graph-fill-color-left'), fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-left')
+            }], labels_left);
+
+            gfChart_right = initializeChart('gramForceChart_right', [{
+                label: 'Gram-force (gf)', data: gfData_right, borderColor: getCSSColor('--graph-line-color-right'),
+                backgroundColor: getCSSColor('--graph-fill-color-right'), fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-right')
+            }], labels_right);
+
+            gfChart_combined = initializeChart('gramForceChart_combined', [
+                { label: 'Left Sensor (gf)', data: gfData_combined_left, borderColor: getCSSColor('--graph-line-color-left'), backgroundColor: 'rgba(0,0,0,0)', tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-left') },
+                { label: 'Right Sensor (gf)', data: gfData_combined_right, borderColor: getCSSColor('--graph-line-color-right'), backgroundColor: 'rgba(0,0,0,0)', tension: 0.4, pointRadius: 3, pointBackgroundColor: getCSSColor('--graph-line-color-right') }
+            ], labels_combined);
+        };
+
+
+        let currentLeftSensorData = { gf: "637.98", n: "6.26", kgf: "0.638", lbf: "1.406" };
+        let currentRightSensorData = { gf: "639.05", n: "6.27", kgf: "0.639", lbf: "1.409" };
+
+        client.on('message', (topic, message) => {
+            const raw = message.toString();
+            const value = parseFloat(raw);
+            if (isNaN(value)) return;
+
+            const time = new Date();
+            const displayTime = time.toLocaleTimeString();
+
+            if (topic.includes('fsr/left/force/gf')) {
+                gf_left_Element.innerText = `${value.toFixed(2)} gf`;
+                gfData_left.push(value);
+                labels_left.push(displayTime);
+                currentLeftSensorData.gf = value.toFixed(2);
+                if (gfData_left.length > MAX_DATA_POINTS) { gfData_left.shift(); labels_left.shift(); }
+                gfData_combined_left.push(value);
+                labels_combined.push(displayTime);
+                if (gfData_combined_left.length > MAX_COMBINED_DATA_POINTS) {
+                    gfData_combined_left.shift();
+                    gfData_combined_right.shift();
+                    labels_combined.shift();
+                }
+            } else if (topic.includes('fsr/left/force/n')) {
+                n_left_Element.innerText = `${value.toFixed(2)} N`;
+                currentLeftSensorData.n = value.toFixed(2);
+            } else if (topic.includes('fsr/left/force/kgf')) {
+                kgf_left_Element.innerText = `${value.toFixed(3)} kgf`;
+                currentLeftSensorData.kgf = value.toFixed(3);
+            } else if (topic.includes('fsr/left/force/lbf')) {
+                lbf_left_Element.innerText = `${value.toFixed(3)} lbf`;
+                currentLeftSensorData.lbf = value.toFixed(3);
+            }
+            else if (topic.includes('fsr/right/force/gf')) {
+                gf_right_Element.innerText = `${value.toFixed(2)} gf`;
+                gfData_right.push(value);
+                labels_right.push(displayTime);
+                currentRightSensorData.gf = value.toFixed(2);
+                if (gfData_right.length > MAX_DATA_POINTS) { gfData_right.shift(); labels_right.shift(); }
+                if (gfData_combined_right.length < labels_combined.length) {
+                   gfData_combined_right.push(value);
+                } else if (gfData_combined_right.length === labels_combined.length) {
+                    gfData_combined_right[gfData_combined_right.length - 1] = value;
+                }
+            } else if (topic.includes('fsr/right/force/n')) {
+                n_right_Element.innerText = `${value.toFixed(2)} N`;
+                currentRightSensorData.n = value.toFixed(2);
+            } else if (topic.includes('fsr/right/force/kgf')) {
+                kgf_right_Element.innerText = `${value.toFixed(3)} kgf`;
+                currentRightSensorData.kgf = value.toFixed(3);
+            } else if (topic.includes('fsr/right/force/lbf')) {
+                lbf_right_Element.innerText = `${value.toFixed(3)} lbf`;
+                currentRightSensorData.lbf = value.toFixed(3);
+            }
+
+            measurementHistory.push({
+                timestamp: time.toLocaleString(),
+                gf_left: currentLeftSensorData.gf, n_left: currentLeftSensorData.n, kgf_left: currentLeftSensorData.kgf, lbf_left: currentLeftSensorData.lbf,
+                gf_right: currentRightSensorData.gf, n_right: currentRightSensorData.n, kgf_right: currentRightSensorData.kgf, lbf_right: currentRightSensorData.lbf
+            });
+
+            scheduleChartUpdate();
+        });
+
+        client.on('close', () => {
+            statusCircle.classList.remove('connected');
+            statusText.innerText = 'Disconnected';
+            tareButton_left.disabled = true;
+            tareButton_right.disabled = true;
+            downloadReportButton.disabled = true;
+        });
+
+        client.on('reconnect', () => {
+            statusText.innerText = 'Reconnecting...';
+        });
+
+        client.on('error', (err) => {
+            console.error("MQTT Error:", err);
+            statusText.innerText = 'Connection Error';
+        });
+
+        const publishTareCommand = (sensorSide) => {
+            if (client.connected) {
+                const topic = `fsr/control/tare/${sensorSide}`;
+                client.publish(topic, 'tare', { qos: 0, retain: false }, (err) => {
+                    if (err) {
+                        alert(`Error sending tare command for ${sensorSide} Sensor.`);
+                    } else {
+                        alert(`Tare command sent for ${sensorSide} Sensor.`);
+                    }
+                });
+            } else {
+                alert("Not connected to MQTT. Cannot tare.");
+            }
+        };
+
+        tareButton_left.addEventListener('click', () => publishTareCommand('left'));
+        tareButton_right.addEventListener('click', () => publishTareCommand('right'));
+        downloadReportButton.addEventListener('click', downloadReport);
+    </script>
+</body>
+</html>
+
